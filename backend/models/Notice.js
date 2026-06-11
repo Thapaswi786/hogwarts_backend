@@ -30,6 +30,11 @@ const NoticeSchema = new mongoose.Schema(
       enum: ['low', 'medium', 'high'],
       default: 'medium'
     },
+    targetAudience: {
+      type: String,
+      enum: ['all', 'students', 'teachers'],
+      default: 'all'
+    },
     noticeDate: {
       type: Date,
       default: Date.now

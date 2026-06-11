@@ -29,9 +29,7 @@ const MarksSchema = new mongoose.Schema(
     },
     total: {
       type: Number,
-      default: function() {
-        return this.internals + this.externals;
-      }
+      default: 0
     },
     grade: {
       type: String,
@@ -54,37 +52,7 @@ const MarksSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-function calcGrade(total) {
-  if (total >= 90) return 'A+';
-  if (total >= 80) return 'A';
-  if (total >= 70) return 'B+';
-  if (total >= 60) return 'B';
-  if (total >= 50) return 'C+';
-  if (total >= 40) return 'C';
-  if (total >= 30) return 'D';
-  return 'F';
-}
-
-// pre-save hook (for new docs)
-MarksSchema.pre('save', function (next) {
-  this.total = this.internals + this.externals;
-  this.grade = calcGrade(this.total);
-  next();
-});
-
-// pre-findOneAndUpdate hook (for upserts/updates)
-MarksSchema.pre('findOneAndUpdate', function (next) {
-  const update = this.getUpdate();
-  const internals = update.internals ?? update.$set?.internals;
-  const externals = update.externals ?? update.$set?.externals;
-  if (internals !== undefined && externals !== undefined) {
-    const total = Number(internals) + Number(externals);
-    this.set({ total, grade: calcGrade(total) });
-  }
-  next();
-});
-
-// Compound index for preventing duplicates
+// Compound index — prevents duplicate marks for same student+subject+semester
 MarksSchema.index({ studentId: 1, subject: 1, semester: 1 }, { unique: true });
 
 export default mongoose.model('Marks', MarksSchema);

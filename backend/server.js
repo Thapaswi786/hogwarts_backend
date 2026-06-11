@@ -15,6 +15,7 @@ import attendanceRoutes from './routes/attendanceRoutes.js';
 import marksRoutes from './routes/marksRoutes.js';
 import feeRoutes from './routes/feeRoutes.js';
 import placementRoutes from './routes/placementRoutes.js';
+import contactRoutes from './routes/contactRoutes.js';
 
 dotenv.config();
 
@@ -22,7 +23,10 @@ const app = express();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-app.use(cors());
+app.use(cors({
+  origin: process.env.CLIENT_URL ? process.env.CLIENT_URL.split(',') : '*',
+  credentials: true,
+}));
 app.use(morgan('dev'));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -39,6 +43,7 @@ app.use('/api/attendance', attendanceRoutes);
 app.use('/api/marks', marksRoutes);
 app.use('/api/fees', feeRoutes);
 app.use('/api/placements', placementRoutes);
+app.use('/api/contact', contactRoutes);
 
 app.get('/api/health', (req, res) => {
   res.json({

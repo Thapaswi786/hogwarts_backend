@@ -1,5 +1,19 @@
 import Fee from '../models/Fee.js';
 
+// Get my fees (Student)
+export const getMyFees = async (req, res) => {
+  try {
+    const Student = (await import('../models/Student.js')).default;
+    const student = await Student.findOne({ userId: req.user.id });
+    if (!student) return res.status(404).json({ error: 'Student not found' });
+
+    const fees = await Fee.find({ studentId: student._id }).sort({ createdAt: -1 });
+    res.status(200).json(fees);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};
+
 export const getAllFees = async (req, res) => {
   try {
     const fees = await Fee.find()

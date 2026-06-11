@@ -1,105 +1,112 @@
 import Marks from '../models/Marks.js';
 import Student from '../models/Student.js';
 
-// Get marks
+function calcGrade(total) {
+  if (total >= 90) return 'A+';
+  if (total >= 80) return 'A';
+  if (total >= 70) return 'B+';
+  if (total >= 60) return 'B';
+  if (total >= 50) return 'C+';
+  if (total >= 40) return 'C';
+  if (total >= 30) return 'D';
+  return 'F';
+}
+
+// Get marks (admin/teacher)
 export const getMarks = async (req, res) => {
   try {
     const { studentId, subject, semester } = req.query;
-    
-    let filter = {};
+    const filter = {};
     if (studentId) filter.studentId = studentId;
-    if (subject) filter.subject = subject;
-    if (semester) filter.semester = parseInt(semester);
-    
-    const marks = await Marks.find(filter)
-      .populate('studentId', 'registerNumber')
-      .populate('publishedBy', 'name');
-    
+    if (subject)   filter.subject   = subject;
+    if (semester)  filter.semester  = parseInt(semester);
+    const marks = await Marks.find(filter).populate('studentId', 'registerNumber');
     res.json(marks);
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 };
 
-// Get my marks (Student)
+// Get my marks (student)
 export const getMyMarks = async (req, res) => {
   try {
     const student = await Student.findOne({ userId: req.user.id });
-    
-    if (!student) {
-      return res.status(404).json({ error: 'Student not found' });
-    }
+    if (!student) return res.status(404).json({ error: 'Student not found' });
 
-    const marks = await Marks.find({ studentId: student._id })
-      .populate('publishedBy', 'name');
-    
-    // Group by semester
-    const marksBySemester = {};
-    marks.forEach(mark => {
-      if (!marksBySemester[mark.semester]) {
-        marksBySemester[mark.semester] = [];
-      }
-      marksBySemester[mark.semester].push(mark);
+    const marks = await Marks.find({ studentId: student._id }).sort({ semester: 1, subject: 1 });
+
+    const bySemester = {};
+    marks.forEach(m => {
+      const key = String(m.semester);
+      if (!bySemester[key]) bySemester[key] = [];
+      bySemester[key].push(m);
     });
 
-    res.json({
-      records: marks,
-      bySemester: marksBySemester
-    });
+    res.json({ records: marks, bySemester });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
 };
 
-// Add marks (Teacher/Admin) — upsert: update if exists
+// Add / update marks — upsert (teacher/admin)
 export const addMarks = async (req, res) => {
   try {
     const { studentId, subject, semester, internals, externals } = req.body;
 
-    if (!studentId || !subject || !semester || internals === undefined || externals === undefined) {
-      return res.status(400).json({ error: 'Please fill in all required fields' });
+    if (!studentId || !subject || semester == null || internals == null || externals == null) {
+      return res.status(400).json({ error: 'studentId, subject, semester, internals and externals are all required' });
     }
 
-    if (internals < 0 || internals > 40 || externals < 0 || externals > 60) {
-      return res.status(400).json({ error: 'Invalid marks range' });
-    }
+    const intVal = Number(internals);
+    const extVal = Number(externals);
+    const semVal = Number(semester);
+
+    if (isNaN(intVal) || intVal < 0 || intVal > 40)
+      return res.status(400).json({ error: 'Internals must be 0–40' });
+    if (isNaN(extVal) || extVal < 0 || extVal > 60)
+      return res.status(400).json({ error: 'Externals must be 0–60' });
+
+    const total = intVal + extVal;
+    const grade = calcGrade(total);
 
     const marks = await Marks.findOneAndUpdate(
-      { studentId, subject, semester },
-      { internals, externals, publishedBy: req.user.id, publishedDate: new Date() },
-      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
+      { studentId, subject, semester: semVal },
+      {
+        $set: {
+          internals:     intVal,
+          externals:     extVal,
+          total,
+          grade,
+          publishedBy:   req.user.id,
+          publishedDate: new Date(),
+        },
+      },
+      { new: true, upsert: true }
     );
 
     res.status(200).json({ message: 'Marks saved successfully', marks });
   } catch (error) {
+    console.error('addMarks error:', error.message);
     res.status(500).json({ error: error.message });
   }
 };
 
-// Update marks
+// Update marks by ID
 export const updateMarks = async (req, res) => {
   try {
     const { internals, externals, remarks } = req.body;
+    const intVal = Number(internals);
+    const extVal = Number(externals);
+    const total  = intVal + extVal;
+    const grade  = calcGrade(total);
 
     const marks = await Marks.findByIdAndUpdate(
       req.params.id,
-      {
-        internals,
-        externals,
-        remarks,
-        publishedDate: new Date()
-      },
-      { new: true, runValidators: true }
+      { $set: { internals: intVal, externals: extVal, total, grade, remarks, publishedDate: new Date() } },
+      { new: true }
     );
-
-    if (!marks) {
-      return res.status(404).json({ error: 'Marks not found' });
-    }
-
-    res.json({
-      message: 'Marks updated successfully',
-      marks
-    });
+    if (!marks) return res.status(404).json({ error: 'Marks not found' });
+    res.json({ message: 'Marks updated successfully', marks });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -109,53 +116,33 @@ export const updateMarks = async (req, res) => {
 export const bulkAddMarks = async (req, res) => {
   try {
     const { records } = req.body;
-
-    if (!Array.isArray(records) || records.length === 0) {
+    if (!Array.isArray(records) || records.length === 0)
       return res.status(400).json({ error: 'Please provide marks records' });
-    }
 
-    const savedRecords = [];
+    const saved = [];
     const errors = [];
 
     for (const record of records) {
       try {
         const { studentId, subject, semester, internals, externals } = record;
+        const intVal = Number(internals);
+        const extVal = Number(externals);
+        const semVal = Number(semester);
+        const total  = intVal + extVal;
+        const grade  = calcGrade(total);
 
-        const existingMarks = await Marks.findOne({
-          studentId,
-          subject,
-          semester
-        });
-
-        if (existingMarks) {
-          existingMarks.internals = internals;
-          existingMarks.externals = externals;
-          existingMarks.publishedDate = new Date();
-          await existingMarks.save();
-          savedRecords.push(existingMarks);
-        } else {
-          const newMarks = new Marks({
-            studentId,
-            subject,
-            semester,
-            internals,
-            externals,
-            publishedBy: req.user.id,
-            publishedDate: new Date()
-          });
-          await newMarks.save();
-          savedRecords.push(newMarks);
-        }
+        const m = await Marks.findOneAndUpdate(
+          { studentId, subject, semester: semVal },
+          { $set: { internals: intVal, externals: extVal, total, grade, publishedBy: req.user.id, publishedDate: new Date() } },
+          { new: true, upsert: true }
+        );
+        saved.push(m);
       } catch (err) {
         errors.push({ record, error: err.message });
       }
     }
 
-    res.json({
-      message: 'Marks added successfully',
-      saved: savedRecords.length,
-      errors
-    });
+    res.json({ message: 'Marks saved', saved: saved.length, errors });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }
@@ -165,15 +152,8 @@ export const bulkAddMarks = async (req, res) => {
 export const deleteMarks = async (req, res) => {
   try {
     const marks = await Marks.findByIdAndDelete(req.params.id);
-
-    if (!marks) {
-      return res.status(404).json({ error: 'Marks not found' });
-    }
-
-    res.json({
-      message: 'Marks deleted successfully',
-      marks
-    });
+    if (!marks) return res.status(404).json({ error: 'Marks not found' });
+    res.json({ message: 'Marks deleted successfully', marks });
   } catch (error) {
     res.status(500).json({ error: error.message });
   }

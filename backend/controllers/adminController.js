@@ -94,34 +94,17 @@ export const getDashboardStats = async (req, res) => {
     const pendingApprovals = await User.countDocuments({ status: 'pending' });
 
     const studentsByDepartment = await Student.aggregate([
-      {
-        $group: {
-          _id: '$department',
-          count: { $sum: 1 },
-        },
-      },
+      { $group: { _id: '$department', count: { $sum: 1 } } },
       { $sort: { count: -1 } },
     ]);
 
     const usersByRole = await User.aggregate([
-      {
-        $match: { status: 'approved' },
-      },
-      {
-        $group: {
-          _id: '$role',
-          count: { $sum: 1 },
-        },
-      },
+      { $match: { status: 'approved' } },
+      { $group: { _id: '$role', count: { $sum: 1 } } },
     ]);
 
     const attendanceStats = await Attendance.aggregate([
-      {
-        $group: {
-          _id: '$status',
-          count: { $sum: 1 },
-        },
-      },
+      { $group: { _id: '$status', count: { $sum: 1 } } },
     ]);
 
     const totalAttendanceRecords = attendanceStats.reduce((sum, item) => sum + item.count, 0);
@@ -130,37 +113,30 @@ export const getDashboardStats = async (req, res) => {
       ? Math.round((presentCount / totalAttendanceRecords) * 100)
       : 0;
 
-    const feeSummaryAgg = await Fee.aggregate([
-      {
-        $group: {
-          _id: null,
-          totalFees: { $sum: '$totalFees' },
-          totalPaid: { $sum: '$paidAmount' },
-          totalDue: { $sum: '$dueAmount' },
-        },
-      },
-    ]);
+    // Fee & placement stats — safe fallback if collections empty
+    let feeSummary = { totalFees: 0, totalPaid: 0, totalDue: 0 };
+    let feeStatusStats = [];
+    let placementSummary = [];
+    let placedStudents = 0;
+    let totalPlacementRecords = 0;
 
-    const feeStatusStats = await Fee.aggregate([
-      {
-        $group: {
-          _id: '$status',
-          count: { $sum: 1 },
-        },
-      },
-    ]);
+    try {
+      const feeSummaryAgg = await Fee.aggregate([
+        { $group: { _id: null, totalFees: { $sum: '$totalFees' }, totalPaid: { $sum: '$paidAmount' }, totalDue: { $sum: '$dueAmount' } } },
+      ]);
+      if (feeSummaryAgg[0]) feeSummary = feeSummaryAgg[0];
+      feeStatusStats = await Fee.aggregate([
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+      ]);
+    } catch (_) {}
 
-    const placementSummary = await Placement.aggregate([
-      {
-        $group: {
-          _id: '$placementStatus',
-          count: { $sum: 1 },
-        },
-      },
-    ]);
-
-    const placedStudents = await Placement.countDocuments({ placementStatus: 'placed' });
-    const totalPlacementRecords = await Placement.countDocuments();
+    try {
+      placementSummary = await Placement.aggregate([
+        { $group: { _id: '$placementStatus', count: { $sum: 1 } } },
+      ]);
+      placedStudents = await Placement.countDocuments({ placementStatus: 'placed' });
+      totalPlacementRecords = await Placement.countDocuments();
+    } catch (_) {}
 
     res.status(200).json({
       totalStudents,
@@ -171,11 +147,7 @@ export const getDashboardStats = async (req, res) => {
       attendanceStats,
       attendanceRate,
       totalAttendanceRecords,
-      feeSummary: feeSummaryAgg[0] || {
-        totalFees: 0,
-        totalPaid: 0,
-        totalDue: 0,
-      },
+      feeSummary,
       feeStatusStats,
       placementSummary,
       placedStudents,
