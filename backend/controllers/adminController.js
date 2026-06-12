@@ -132,9 +132,9 @@ export const getDashboardStats = async (req, res) => {
 
     try {
       placementSummary = await Placement.aggregate([
-        { $group: { _id: '$placementStatus', count: { $sum: 1 } } },
+        { $group: { _id: '$status', count: { $sum: 1 } } },
       ]);
-      placedStudents = await Placement.countDocuments({ placementStatus: 'placed' });
+      placedStudents = await Placement.countDocuments({ status: 'placed' });
       totalPlacementRecords = await Placement.countDocuments();
     } catch (_) {}
 
@@ -216,7 +216,7 @@ export const deleteUser = async (req, res) => {
       const student = await Student.findOne({ userId });
       if (student) {
         await Fee.deleteMany({ studentId: student._id });
-        await Placement.deleteMany({ studentId: student._id });
+        await Placement.deleteMany({ studentName: student.userId?.name });
         await Student.deleteOne({ userId });
       }
     } else if (user.role === 'teacher') {

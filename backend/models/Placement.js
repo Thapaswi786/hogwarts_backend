@@ -2,44 +2,22 @@ import mongoose from 'mongoose';
 
 const placementSchema = new mongoose.Schema(
   {
-    studentId: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: 'Student',
-      required: true,
-    },
-    companyName: {
+    studentName: { type: String, required: true, trim: true },
+    company:     { type: String, required: true, trim: true },
+    role:        { type: String, default: '' },
+    package:     { type: String, default: '' },
+    year:        { type: Number, default: () => new Date().getFullYear() },
+    status: {
       type: String,
-      required: true,
-      trim: true,
-    },
-    role: {
-      type: String,
-      required: true,
-      trim: true,
-    },
-    packageOffered: {
-      type: Number,
-      default: 0,
-    },
-    placementStatus: {
-      type: String,
-      enum: ['placed', 'not_placed', 'interviewing', 'offer_received'],
-      default: 'not_placed',
-    },
-    interviewDate: {
-      type: Date,
-      default: null,
-    },
-    joiningDate: {
-      type: Date,
-      default: null,
-    },
-    remarks: {
-      type: String,
-      default: '',
+      enum: ['placed', 'in-process', 'not-placed'],
+      default: 'placed',
     },
   },
   { timestamps: true }
 );
+
+// Delete cached model before re-registering to avoid OverwriteModelError on hot-reload
+delete mongoose.connection.models['Placement'];
+delete mongoose.models['Placement'];
 
 export default mongoose.model('Placement', placementSchema);
